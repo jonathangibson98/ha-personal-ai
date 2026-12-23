@@ -356,12 +356,18 @@ class Accounts:
         if acct == "gemini":
             self._gemini_settings()
 
+        creds = {"gemini": HOME / ".gemini" / "oauth_creds.json", "claude": HOME / ".claude" / ".credentials.json",
+                 "chatgpt": HOME / ".codex" / "auth.json"}[acct]
+
+        def stamp() -> float:
+            try:
+                return creds.stat().st_mtime
+            except OSError:
+                return 0.0
+        before = stamp()  # an expired login leaves its old file behind; only a NEW one counts as signed in
+
         async def done():
-            if acct == "gemini":
-                return (HOME / ".gemini" / "oauth_creds.json").is_file()
-            if acct == "claude":
-                return (HOME / ".claude" / ".credentials.json").is_file()
-            return (HOME / ".codex" / "auth.json").is_file()
+            return stamp() > before
 
         s = self._new_session(f"Sign in to {a['label']}", done)
         try:
