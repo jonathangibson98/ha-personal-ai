@@ -9,6 +9,7 @@ that can't read the gateway's own keys. Each chat request runs the tool once in
 non-interactive mode and returns its answer as an OpenAI-style reply.
 """
 import asyncio
+import errno
 import fcntl
 import json
 import logging
@@ -121,8 +122,20 @@ class Session:
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-        self.proc = await asyncio.create_subprocess_exec(
-            *argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, preexec_fn=ctty, **user_kw)
+        for attempt in range(10):  # the tool's file is "busy" for a moment right after an install/update
+            try:
+                self.proc = await asyncio.create_subprocess_exec(
+                    *argv, stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, preexec_fn=ctty, **user_kw)
+                break
+            except OSError as e:
+                if e.errno == errno.ETXTBSY and attempt < 9:
+                    await asyncio.sleep(1)
+                    continue
+                os.close(slave)
+                os.close(master)
+                if e.errno == errno.ETXTBSY:
+                    raise ValueError("That tool is still being installed or updated. Wait a minute, then try again.") from None
+                raise ValueError(f"Couldn't start it: {e.strerror or e}") from None
         os.close(slave)
         self.fd = master
         loop = asyncio.get_running_loop()
@@ -185,6 +198,7 @@ class Accounts:
         self.sessions: dict[str, Session] = {}
         self.sem = asyncio.Semaphore(int(os.environ.get("CLI_CONCURRENCY", "2")))
         self._status_cache: dict[str, tuple[float, bool]] = {}
+        self.installing: set[str] = set()
         for d in (NPM_PREFIX, HOME, WORK):
             d.mkdir(parents=True, exist_ok=True)
         self.user_kw = self._user_kw()
@@ -294,12 +308,21 @@ class Accounts:
         if not shutil.which("npm"):
             raise ValueError("npm isn't in this image. Update the add-on or container to the latest version.")
         a = ACCOUNTS[acct]
+        if acct in self.installing:
+            raise ValueError("That update is already running. Wait for it to say Finished.")
         s = self._new_session(f"Installing {a['label']}")
-        await s.start(["npm", "install", "-g", "--no-fund", "--no-audit", "--progress=false", f"{a['package']}@latest"],
-                      self.env(), str(WORK), self.user_kw)
+        self.installing.add(acct)
+        try:
+            await s.start(["npm", "install", "-g", "--no-fund", "--no-audit", "--progress=false", f"{a['package']}@latest"],
+                          self.env(), str(WORK), self.user_kw)
+        except Exception:
+            self.installing.discard(acct)
+            self.sessions.pop(s.id, None)
+            raise
 
         async def after():
             await s.proc.wait()
+            self.installing.discard(acct)
             self._status_cache.pop(acct, None)
             if self.binary(acct) and a["provider"] not in self.store.providers():
                 self.add_provider(acct)
@@ -311,6 +334,8 @@ class Accounts:
         if not b:
             raise ValueError("Install it first.")
         a = ACCOUNTS[acct]
+        if acct in self.installing:
+            raise ValueError("The update is still running. Wait for it to say Finished, then tap Sign in again.")
         if acct == "gemini":
             self._gemini_settings()
 
@@ -322,7 +347,11 @@ class Accounts:
             return (HOME / ".codex" / "auth.json").is_file()
 
         s = self._new_session(f"Sign in to {a['label']}", done)
-        await s.start([b, *a["login"]], self.env(), str(WORK), self.user_kw)
+        try:
+            await s.start([b, *a["login"]], self.env(), str(WORK), self.user_kw)
+        except Exception:
+            self.sessions.pop(s.id, None)
+            raise
 
         async def after():
             await s.proc.wait()
