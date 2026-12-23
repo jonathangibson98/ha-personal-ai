@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.5 - 2026-12-23
+
+- **Update/Install no longer leaves Claude broken ("Exec format error").** Newer npm skips a package's install script, so Claude Code's real program was never put in place and Sign in failed. After an install or update the gateway now finishes that step itself, and says so in the window.
+
 ## 2.1.4 - 2026-12-23
 
 - **Sign in again works when a login expires.** Tapping Sign in right after Update could crash with "Text file busy" (the tool's file was still being written). Sign in now waits for the update to finish, retries for a few seconds, and shows a plain message if it still can't start, instead of an error.
