@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.6 - 2026-12-23
+
+- **Sign in again no longer closes itself.** When a login had expired, its old file was still on disk, so the sign-in window thought you were already signed in and shut down before you could paste the code. It now only finishes when a new login file is written.
+
 ## 2.1.5 - 2026-12-23
 
 - **Update/Install no longer leaves Claude broken ("Exec format error").** Newer npm skips a package's install script, so Claude Code's real program was never put in place and Sign in failed. After an install or update the gateway now finishes that step itself, and says so in the window.
