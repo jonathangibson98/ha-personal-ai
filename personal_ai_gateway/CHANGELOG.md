@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.4 - 2026-12-23
+
+- **Sign in again works when a login expires.** Tapping Sign in right after Update could crash with "Text file busy" (the tool's file was still being written). Sign in now waits for the update to finish, retries for a few seconds, and shows a plain message if it still can't start, instead of an error.
+- **Sign in again button on the provider card.** When a Claude, ChatGPT or Gemini account login expires and a test says to sign in again, the button is right there on that provider's card. No need to dig through the account section.
+
 ## 2.1.3 - 2026-11-25
 
 - **Gemini setup is now a guided card.** On the Gemini account card there is a 3-step guide (get a free key at aistudio.google.com/apikey, paste it, test it) with a key box and **Add Gemini** and **Test** buttons right there, so you no longer have to find the Add provider form or know to name it "gemini". Shows a green check once a key is added, and **Add another key** lets the gateway rotate between several free keys.

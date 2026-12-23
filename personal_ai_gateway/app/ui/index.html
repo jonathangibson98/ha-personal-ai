@@ -1038,8 +1038,10 @@ window.__hbAddon = "personal_ai_gateway";
     return h('div', { class: 'card' }, ...field('Type', kind), box, h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'b p', type: 'button', onclick: save }, 'Save provider')));
   }
 
+  const CLI_ACCT = { 'claude-account': 'claude', 'chatgpt-account': 'chatgpt', 'gemini-account': 'gemini' };
   function providerCard(name, p, redraw) {
     const out = h('div', { class: 'muted' });
+    const signWin = h('div');
     const testModel = h('input', { placeholder: 'Model to test (optional)' });
     const extra = h('input', { value: (p.models || []).join(', '), placeholder: 'Extra model names to offer, comma-separated' });
     extra.onchange = act(async () => { await spec({ models: extra.value.split(',').map(s => s.trim()).filter(Boolean) }); toast('Saved'); });
@@ -1056,6 +1058,11 @@ window.__hbAddon = "personal_ai_gateway";
       p.base_url ? h('div', { class: 'mono muted' }, p.base_url) : (p.kind === 'ollama' ? h('div', { class: 'muted' }, 'Uses the Ollama address from Settings') : null),
       p.recipe ? h('div', { class: 'mono muted' }, p.recipe.url) : null,
       p.kind === 'cli' ? h('div', { class: 'muted' }, 'Signed in with your own account. Manage it under “Sign in with an account” above.') : null,
+      p.kind === 'cli' && CLI_ACCT[name] ? h('div', { class: 'row', style: 'margin-top:8px' },
+        h('button', { class: 'b p', type: 'button', onclick: act(async () => {
+          openSession(signWin, await api(`accounts/${CLI_ACCT[name]}/login`, { method: 'POST' }), () => redraw());
+        }) }, 'Sign in again')) : null,
+      signWin,
       !['http', 'ollama', 'cli'].includes(p.kind) ? [
         h('div', { style: 'margin-top:8px' }, ...p.keys.map(k => h('div', { class: 'keyrow' },
           lamp(k.status), h('span', { class: 'mono grow' }, k.masked, k.source === 'env' ? ' (from settings)' : ''),
