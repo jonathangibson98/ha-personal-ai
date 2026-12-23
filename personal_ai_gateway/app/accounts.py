@@ -237,10 +237,10 @@ class Accounts:
         p = NPM_PREFIX / "bin" / ACCOUNTS[acct]["bin"]
         return str(p) if p.exists() else None
 
-    async def run(self, argv, stdin: str = "", timeout: float = 60, env=None) -> tuple[int, str, str]:
+    async def run(self, argv, stdin: str = "", timeout: float = 60, env=None, cwd=None) -> tuple[int, str, str]:
         proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=env or self.env(), cwd=str(WORK), start_new_session=True, **self.user_kw)
+            env=env or self.env(), cwd=cwd or str(WORK), start_new_session=True, **self.user_kw)
         try:
             out, err = await asyncio.wait_for(proc.communicate(stdin.encode()), timeout)
         except asyncio.TimeoutError:
@@ -322,12 +322,29 @@ class Accounts:
 
         async def after():
             await s.proc.wait()
-            self.installing.discard(acct)
+            try:
+                await self._finish_install(acct, s)
+            finally:
+                self.installing.discard(acct)
             self._status_cache.pop(acct, None)
             if self.binary(acct) and a["provider"] not in self.store.providers():
                 self.add_provider(acct)
         asyncio.create_task(after())
         return s
+
+    async def _finish_install(self, acct: str, s: Session) -> None:
+        """npm 12+ skips install scripts, which leaves Claude Code's real program as a tiny placeholder
+        ("Exec format error"). If that happened, run the package's own install script by hand."""
+        pkg = NPM_PREFIX / "lib" / "node_modules" / ACCOUNTS[acct]["package"]
+        script, stub = pkg / "install.cjs", pkg / "bin" / "claude.exe"
+        if acct != "claude" or not script.is_file() or not stub.is_file() or stub.stat().st_size > 100_000:
+            return
+        try:
+            code, out, err = await self.run(["node", str(script)], timeout=240, cwd=str(pkg))
+        except CliError as e:
+            s.raw += f"\nFinishing the install failed: {e}\n"
+            return
+        s.raw += "\nFinishing the install…\n" + (out + err)[-1500:] + ("\nDone.\n" if code == 0 else f"\nFailed (exit {code}).\n")
 
     async def login(self, acct: str) -> Session:
         b = self.binary(acct)
